@@ -1,7 +1,7 @@
 // Consulta · cálculos sin pantalla (con pruebas en pruebas/). Indicadores: lectura de las fuentes, series derivadas
 // (IPC, Imacec mensual), resumen de cada indicador y datos de los gráficos. La lógica viene sin cambios de la app
 // Indicadores (pablocarvallo/indicadores); aquí recibe la fecha de hoy («AAAA-MM-DD») para poder probarla.
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 export const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 export const MESL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -120,6 +120,23 @@ export function imacecMonthly(S, fromYear) {
   }
   return out;
 }
+// La variación mensual que acompaña a la de 12 meses del mes «k»: la del mismo mes; si la serie desestacionalizada aún no
+// llega (el día en que se publica un Imacec nuevo, findic.cl lo trae antes que la tarea del Banco Central), la más
+// reciente de hasta dos meses antes, con su fecha para mostrar de qué mes es.
+export function imacecPar(mm, k) {
+  let b = null;
+  for (let i = mm.length - 1; i >= 0; i--) { if (mm[i][0] === k) return mm[i]; if (mm[i][0] < k) { b = mm[i]; break; } }
+  if (!b) return null;
+  const meses = (+k.slice(0, 4) * 12 + +k.slice(5, 7)) - (+b[0].slice(0, 4) * 12 + +b[0].slice(5, 7));
+  return meses <= 2 ? b : null;
+}
+// Últimos meses del Imacec con sus dos variaciones: [mes, en 12 meses, mensual]; null si falta una de ellas
+export function imacecTabla(S, hoy, n) {
+  const cur = +hoy.slice(0, 4), m = {};
+  series(S, 'imacec', cur - 2, hoy).forEach((p) => { m[p[0]] = [p[0], p[1], null]; });
+  imacecMonthly(S, cur - 2).forEach((p) => { (m[p[0]] = m[p[0]] || [p[0], null, null])[2] = p[1]; });
+  return Object.keys(m).sort().reverse().slice(0, n || 12).map((k) => m[k]);
+}
 export function lastOnOrBefore(s, k) { for (let i = s.length - 1; i >= 0; i--) if (s[i][0] <= k) return s[i]; return null; }
 // IPC desde la UF: entre el día 10 de un mes y el 9 del siguiente, la UF se reajusta según el IPC del mes anterior.
 // Por eso, el IPC de un mes es la razón entre la UF del 9 de dos meses después y la del 9 del mes siguiente.
@@ -206,7 +223,7 @@ export function view(S, k, prefs, hoy) {
     if (!s.length) return null;
     const a = s[s.length - 1], mm = imacecMonthly(S, cur - 2);
     const m = mm.filter((p) => p[0] === a[0])[0] || null;
-    return { v: a[1], date: a[0], m: m ? m[1] : null, mLast: mm.length ? mm[mm.length - 1] : null, spark: s.slice(-12) };
+    return { v: a[1], date: a[0], m: m ? m[1] : null, mes: imacecPar(mm, a[0]), mLast: mm.length ? mm[mm.length - 1] : null, spark: s.slice(-12) };
   }
   if (k === 'petroleo') {
     // El crudo elegido (WTI o Brent) va primero; el otro, como dato secundario
@@ -250,7 +267,11 @@ export function summary(S, k, prefs, hoy) {
     s.spark = [v.spark, 'step'];
   } else if (k === 'imacec') {
     s.hero = 'Imacec de ' + fmtMonth(v.date); s.val = pct(v.v); s.cap = cap1(fmtMonth(v.date)) + ' · 12 meses'; s.heroCap = 'en 12 meses';
-    if (v.m != null) s.lines.push({ l: 'Mensual', v: signed(v.m, 1, PCT), t: 'Mensual: ' + signed(v.m, 1, PCT) + ' (desest.)' });
+    // La mensual va junto a la de 12 meses; si aún es de un mes anterior, se dice de cuál («Mensual sep»)
+    if (v.mes) {
+      const et = 'Mensual' + (v.mes[0] !== v.date ? ' ' + MES[+v.mes[0].slice(5, 7) - 1] : ''), val = signed(v.mes[1], 1, PCT);
+      s.lines.push({ l: et, v: val, t: et + ': ' + val + ' (desest.)' });
+    }
     s.spark = [v.spark, 'bar'];
   } else if (k === 'cobre') {
     s.hero = 'Cobre, dólares por libra'; s.val = usd(v.v); s.cap = cap1(fmtDay(v.date)) + ' · por libra'; s.heroCap = fmtDay(v.date, true);

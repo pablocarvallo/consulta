@@ -70,6 +70,36 @@ test('Imacec mensual con la serie desestacionalizada, solo meses seguidos', () =
   assert.deepEqual(C.imacecMonthly(S, 2026), [['2026-07-01', 1], ['2026-10-01', -0.5]]);
 });
 
+test('Imacec: la variación mensual acompaña siempre a la de 12 meses', () => {
+  const de = [['2026-06-01', 100], ['2026-07-01', 101], ['2026-08-01', 102.01], ['2026-09-01', 104.05]];
+  const doce = [['2026-07-01', 2.1], ['2026-08-01', 1.5], ['2026-09-01', 3.2]];
+  const S = { imacec: porAno(doce), imacecde: { all: { d: { obs: de } } } };
+  // El mismo mes
+  let s = C.summary(S, 'imacec', C.prefsIniciales(), HOY);
+  assert.equal(s.val, '3,2 %');
+  assert.deepEqual(s.lines.map((x) => [x.l, x.v]), [['Mensual', '+2,0 %']]);
+  assert.equal(s.lines[0].t, 'Mensual: +2,0 % (desest.)');
+  // Día de publicación: findic.cl ya trae octubre y la serie desestacionalizada sigue en septiembre
+  const S2 = { imacec: porAno(doce.concat([['2026-10-01', 1.1]])), imacecde: S.imacecde };
+  s = C.summary(S2, 'imacec', C.prefsIniciales(), HOY);
+  assert.equal(s.cap, 'Octubre · 12 meses');
+  assert.deepEqual(s.lines.map((x) => [x.l, x.v]), [['Mensual sep', '+2,0 %']]);
+  assert.equal(s.lines[0].t, 'Mensual sep: +2,0 % (desest.)');
+  // Una mensual de más de dos meses antes ya no se muestra
+  assert.deepEqual(C.imacecPar([['2026-07-01', 1]], '2026-10-01'), null);
+  assert.deepEqual(C.imacecPar([['2026-08-01', 1]], '2026-10-01'), ['2026-08-01', 1]);
+  // Sin serie desestacionalizada, solo la de 12 meses
+  s = C.summary({ imacec: porAno(doce) }, 'imacec', C.prefsIniciales(), HOY);
+  assert.deepEqual(s.lines, []);
+});
+
+test('Imacec: tabla de los últimos meses con sus dos variaciones', () => {
+  const S = { imacec: porAno([['2026-08-01', 1.5], ['2026-09-01', 3.2], ['2026-10-01', 1.1]]),
+    imacecde: { all: { d: { obs: [['2026-07-01', 100], ['2026-08-01', 101], ['2026-09-01', 102.01]] } } } };
+  assert.deepEqual(C.imacecTabla(S, HOY, 12), [['2026-10-01', 1.1, null], ['2026-09-01', 3.2, 1], ['2026-08-01', 1.5, 1]]);
+  assert.equal(C.imacecTabla(S, HOY, 2).length, 2);
+});
+
 test('UF de hoy, su variación en 12 meses y el último valor publicado', () => {
   const uf = diario('2024-01-01', '2026-12-09', (k, i) => 37000 + i);
   const S = { uf: porAno(uf) };

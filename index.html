@@ -2044,8 +2044,15 @@ function hojaIndicador(k) {
     if (k === 'ipc') { big = C.pct(v.v); cap = C.fmtMonth(v.date, true) + (v.y12 != null ? ' · 12 meses ' + C.pct(v.y12) : ''); }
     if (k === 'tpm') { big = C.pct(v.v, 2); cap = v.change ? 'desde el ' + C.fmtDay(v.change.date, true) : ''; }
     if (k === 'imacec') {
-      if (prefs.imacec === 'm') { big = v.mLast ? C.signed(v.mLast[1], 1, C.PCT) : '—'; cap = v.mLast ? C.fmtMonth(v.mLast[0], true) + ' · respecto del mes anterior' : 'sin dato mensual'; }
-      else { big = C.pct(v.v); cap = C.fmtMonth(v.date, true) + ' · en 12 meses'; }
+      // La variación elegida va grande y la otra, al lado (la mensual dice su mes si aún no llega la del último)
+      if (prefs.imacec === 'm') {
+        const a = v.mLast && C.imacecTabla(S, h0, 24).filter((p) => p[0] === v.mLast[0])[0];
+        big = v.mLast ? C.signed(v.mLast[1], 1, C.PCT) : '—';
+        cap = v.mLast ? C.fmtMonth(v.mLast[0], true) + ' · respecto del mes anterior' + (a && a[1] != null ? ' · 12 meses ' + C.pct(a[1]) : '') : 'sin dato mensual';
+      } else {
+        big = C.pct(v.v);
+        cap = C.fmtMonth(v.date, true) + ' · en 12 meses' + (v.mes ? ' · mensual ' + (v.mes[0] !== v.date ? 'de ' + C.fmtMonth(v.mes[0]) + ' ' : '') + C.signed(v.mes[1], 1, C.PCT) : '');
+      }
     }
     if (k === 'cobre') { big = C.usd(v.v); cap = C.fmtDay(v.date, true) + ' · por libra'; }
     if (k === 'petroleo') {
@@ -2062,7 +2069,7 @@ function hojaIndicador(k) {
     h += '<p class="c-pista">' + (failed.imacecde === 'sin-datos' ? 'La variación mensual llega con la próxima actualización desde el Banco Central.' : failed.imacecde ? 'No se pudo leer el Imacec desestacionalizado.' : 'Leyendo el Imacec desestacionalizado…') + '</p>';
   }
   h += segmentos('range', C.RANGOS.map((r) => [r, r === 1 ? '1 año' : r + ' años']), prefs.range, 'Periodo del gráfico');
-  h += grafico('graficoHoja') + '<div class="c-stats" id="stats"></div><h3>Últimos valores</h3><ul class="d-lista d-vidrio c-tabla" id="recientes"></ul>';
+  h += grafico('graficoHoja') + `<div class="c-stats" id="stats"></div><h3>Últimos valores</h3><ul class="d-lista d-vidrio c-tabla${k === 'imacec' ? ' c-tabla-par' : ''}" id="recientes"></ul>`;
   const of = C.ipcOfficial(S, h0);
   if (k === 'ipc') h += '<p class="c-pista">' + (of ? 'Cifras oficiales del INE, que el Banco Central publica el mismo día (el 8 de cada mes).'
     : 'Aún no llegan las cifras oficiales del Banco Central: el IPC sale de findic.cl o se calcula con la UF, que se reajusta según el IPC del mes anterior.') + '</p>';
@@ -2098,7 +2105,13 @@ function llenarHoja() {
   const st = C.stats(d, prefs.range), el = $('stats'), rec = $('recientes');
   if (el) el.innerHTML = !st ? '' : [['Mínimo', st.min], ['Máximo', st.max], st.cambio ? ['Cambio', st.cambio] : ['Promedio', st.promedio]]
     .map(([t, x]) => `<div class="c-stat"><small>${t}</small><b>${esc(x.v)}</b><em>${esc(x.en)}</em></div>`).join('');
-  if (rec) {
+  if (rec && k === 'imacec') {
+    // Imacec: cada mes con sus dos variaciones, en 12 meses y mensual
+    const l = C.imacecTabla(S, hoy(), 12), f = (x, g) => (x == null ? '—' : g(x));
+    rec.innerHTML = !l.length ? '<li class="d-fila"><span class="d-texto"><strong>Sin datos</strong></span></li>'
+      : '<li class="d-fila c-cabeza"><span class="d-texto"><strong>Mes</strong></span><span class="d-valor">12 meses</span><span class="d-valor">Mensual</span></li>' +
+        l.map((p) => `<li class="d-fila"><span class="d-texto"><strong>${esc(d.xfmt(p[0]))}</strong></span><span class="d-valor">${esc(f(p[1], C.pct))}</span><span class="d-valor">${esc(f(p[2], (x) => C.signed(x, 1, C.PCT)))}</span></li>`).join('');
+  } else if (rec) {
     const l = C.recientes(d);
     rec.innerHTML = l.length ? l.map((p) => `<li class="d-fila"><span class="d-texto"><strong>${esc(d.xfmt(p[0]))}</strong></span><span class="d-valor">${esc(d.fmt(p[1]))}</span></li>`).join('')
       : '<li class="d-fila"><span class="d-texto"><strong>Sin datos</strong></span></li>';
