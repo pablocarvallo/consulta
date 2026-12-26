@@ -268,7 +268,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Gráfico de la portada */
 .c-grafico-tarjeta { margin: 0 16px; padding: 12px 14px 12px; }
 .c-grafico-tarjeta .d-segmentos { display: flex; margin-bottom: 8px; }
-.c-grafico-tarjeta .d-segmentos button { flex: 1; }
+.c-grafico-tarjeta .d-segmentos button { flex: 1; white-space: nowrap; padding-inline: 4px; }
 .c-grafico-pie { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font: 400 12px/16px var(--font-sans); color: var(--tinta-2); }
 .c-grafico-pie b { color: var(--tinta); font-weight: 600; font-variant-numeric: tabular-nums; }
 .c-grafico-pie span { white-space: nowrap; }
@@ -1082,7 +1082,7 @@ async function refresh(manual) {
   cargando = true; pintarRecarga();
   await ensure(C.ORDER, 2, !!manual);
   await ensure(['tpm'], 4, false);   // la TPM cambia poco: para saber desde cuándo rige, se miran más años
-  await ensure([prefs.grafico], prefs.range, false);
+  await ensure([prefs.grafico], C.aniosDe(prefs.grafico, prefs), false);
   cargando = false;
   ultimaLectura = Date.now(); guardarLS(CL.lectura, ultimaLectura);
   render();
@@ -1175,7 +1175,9 @@ function dibujar(box, d, H) {
   const dias = (C.utcOf(pts[n - 1][0]) - C.utcOf(pts[0][0])) / 86400000, maxLab = Math.max(3, Math.floor(pw / 46)), marks = [];
   pts.forEach((p, i) => {
     const mo = +p[0].slice(5, 7), prev = pts[i - 1];
-    if (dias > 500) { if (prev && prev[0].slice(0, 4) !== p[0].slice(0, 4)) marks.push({ i, t: p[0].slice(0, 4) }); }
+    // Hasta mes y medio: el primer día con dato de cada semana
+    if (dias <= 45 && !d.monthly) { const sem = (k) => Math.floor((C.utcOf(k) / 86400000 + 3) / 7); if (prev && sem(prev[0]) !== sem(p[0])) marks.push({ i, t: C.fmtDay(p[0]) }); }
+    else if (dias > 500) { if (prev && prev[0].slice(0, 4) !== p[0].slice(0, 4)) marks.push({ i, t: p[0].slice(0, 4) }); }
     else if (!prev || prev[0].slice(0, 7) !== p[0].slice(0, 7)) marks.push({ i, t: mo === 1 ? p[0].slice(0, 4) : C.MES[mo - 1] });
   });
   const every = Math.max(1, Math.ceil(marks.length / maxLab));
@@ -1239,9 +1241,9 @@ function vistaIndicadores() {
   else html += `<span class="d-cifra-grande">${s.val}</span>` + (s.lines.length ? `<div class="d-pie">${s.lines.map((x) => `<div>${esc(x.l)}<b>${esc(x.v)}</b></div>`).join('')}</div>` : '');
   html += '</button>';
   // Gráfico de la portada
-  const g = prefs.grafico, d = C.detail(S, g, prefs, hoy()), st = C.stats(d, prefs.range);
+  const g = prefs.grafico, d = C.detail(S, g, prefs, hoy()), st = C.stats(d);
   html += `<div class="d-seccion"><h2>${esc(C.IND[g].name)}</h2><a href="#" data-a="detalle" data-k="${g}">Detalle</a></div>`;
-  html += `<div class="d-vidrio c-grafico-tarjeta">${segmentos('range', C.RANGOS.map((r) => [r, r === 1 ? '1 año' : r + ' años']), prefs.range, 'Periodo del gráfico')}${grafico('graficoPortada')}` +
+  html += `<div class="d-vidrio c-grafico-tarjeta">${selectorRango(g)}${grafico('graficoPortada')}` +
     (st && st.par ? `<div class="c-grafico-pie">${st.cambios.map((x) => `<span>${clave(x.k)}${esc(x.nombre)} <b>${esc(x.v)}</b></span>`).join('')}${st.correl ? `<span>Correlación <b>${esc(st.correl.v)}</b></span>` : ''}</div>`
       : st ? `<div class="c-grafico-pie"><span>Mín. <b>${esc(st.min.v)}</b></span><span>Máx. <b>${esc(st.max.v)}</b></span>${st.cambio ? `<span>Cambio <b>${esc(st.cambio.v)}</b></span>` : `<span>Prom. <b>${esc(st.promedio.v)}</b></span>`}</div>` : '') + '</div>';
   // Tarjetas del resto
@@ -1259,6 +1261,11 @@ function tarjeta(s, ancha) {
     dentro = ancha ? `<span class="c-tile-fila"><span>${texto}</span>${spark}</span>` : texto + spark;
   }
   return `<button class="d-vidrio c-tile${ancha ? ' c-tile--ancha' : ''}" data-a="detalle" data-k="${s.k}"><span class="c-tile-etq">${esc(s.label)}</span>${dentro}</button>`;
+}
+// Meses para dólar, cobre y petróleo; años para el resto
+function selectorRango(k) {
+  const n = C.esCorto(k) ? 'meses' : 'range';
+  return segmentos(n, C.opcionesRango(k), prefs[n], 'Periodo del gráfico');
 }
 function segmentos(nombre, ops, val, etq) {
   return `<div class="d-segmentos c-seg" role="group" aria-label="${esc(etq)}">${ops.map(([v, t]) => `<button data-a="seg" data-seg="${nombre}" data-v="${v}" aria-pressed="${String(v) === String(val)}">${esc(t)}</button>`).join('')}</div>`;
@@ -2258,7 +2265,7 @@ function hojaPar() {
     const v = C.view(S, s.k, prefs, h0);
     h += `<div><small>${clave(s.k)}${esc(s.nombre)}</small><b>${v ? esc(s.fmt(v.v)) : '—'}</b><span>${v ? esc(C.fmtDay(v.date, true) + (s.k === 'cobre' ? ' · por libra' : '')) : 'sin datos'}</span></div>`;
   });
-  h += '</div>' + segmentos('range', C.RANGOS.map((r) => [r, r === 1 ? '1 año' : r + ' años']), prefs.range, 'Periodo del gráfico');
+  h += '</div>' + selectorRango(C.PAR);
   h += grafico('graficoHoja') + '<div class="c-stats" id="stats"></div><h3>Últimos valores</h3><ul class="d-lista d-vidrio c-tabla c-tabla-par" id="recientes"></ul>';
   h += '<p class="c-pista">Para comparar dos series de distinta escala en un solo eje, las dos van como índice: 100 es su valor el primer día del periodo, y 110, un alza de 10 %. ' +
     'Solo se usan los días con dato de ambas. Al pasar el dedo se ven los valores de ese día.</p>';
@@ -2302,7 +2309,7 @@ function hojaIndicador(k) {
   if (k === 'imacec' && prefs.imacec === 'm' && !C.bcchSeries(S, 'imacecde', 2000).length) {
     h += '<p class="c-pista">' + (failed.imacecde === 'sin-datos' ? 'La variación mensual llega con la próxima actualización desde el Banco Central.' : failed.imacecde ? 'No se pudo leer el Imacec desestacionalizado.' : 'Leyendo el Imacec desestacionalizado…') + '</p>';
   }
-  h += segmentos('range', C.RANGOS.map((r) => [r, r === 1 ? '1 año' : r + ' años']), prefs.range, 'Periodo del gráfico');
+  h += selectorRango(k);
   h += grafico('graficoHoja') + `<div class="c-stats" id="stats"></div><h3>Últimos valores</h3><ul class="d-lista d-vidrio c-tabla${k === 'imacec' ? ' c-tabla-par' : ''}" id="recientes"></ul>`;
   const of = C.ipcOfficial(S, h0);
   if (k === 'ipc') h += '<p class="c-pista">' + (of ? 'Cifras oficiales del INE, que el Banco Central publica el mismo día (el 8 de cada mes).'
@@ -2325,7 +2332,7 @@ function llenarHoja() {
   const k = hoja.k, d = C.detail(S, k, prefs, hoy());
   dibujar($('graficoHoja'), d, 220);
   if (k === C.PAR) {
-    const st = C.stats(d, prefs.range), el = $('stats'), rec = $('recientes');
+    const st = C.stats(d), el = $('stats'), rec = $('recientes');
     if (el) el.innerHTML = !st ? '' : st.cambios.map((x) => `<div class="c-stat"><small>${esc(x.nombre)}</small><b>${esc(x.v)}</b><em>${esc(x.en)}</em></div>`).join('') +
       `<div class="c-stat"><small>Correlación</small><b>${st.correl ? esc(st.correl.v) : '—'}</b><em>${st.correl ? esc(st.correl.en) : 'faltan días'}</em></div>`;
     if (rec) {
@@ -2336,7 +2343,7 @@ function llenarHoja() {
     }
     return;
   }
-  const st = C.stats(d, prefs.range), el = $('stats'), rec = $('recientes');
+  const st = C.stats(d), el = $('stats'), rec = $('recientes');
   if (el) el.innerHTML = !st ? '' : [['Mínimo', st.min], ['Máximo', st.max], st.cambio ? ['Cambio', st.cambio] : ['Promedio', st.promedio]]
     .map(([t, x]) => `<div class="c-stat"><small>${t}</small><b>${esc(x.v)}</b><em>${esc(x.en)}</em></div>`).join('');
   if (rec && k === 'imacec') {
@@ -2353,7 +2360,7 @@ function llenarHoja() {
 }
 function hojaAyuda() {
   return '<h2>Indicadores</h2>' +
-    '<p>Toca el destacado, el gráfico o una tarjeta para ver su historia de 1, 5 o 10 años. Al pasar el dedo sobre un gráfico se ve el valor de cada fecha.</p>' +
+    '<p>Toca el destacado, el gráfico o una tarjeta para ver su historia de 1 mes a 1 año (dólar, cobre y petróleo) o de 1, 5 o 10 años (el resto). Al pasar el dedo sobre un gráfico se ve el valor de cada fecha.</p>' +
     '<h3>Qué muestra cada uno</h3>' +
     '<p><b>UF</b>: valor de hoy, variación en 12 meses y el último valor ya publicado. <b>Dólar observado</b> y <b>cobre</b>: el dato del día y el cambio respecto del día anterior. ' +
     '<b>IPC</b>: variación mensual y en 12 meses. <b>TPM</b>: la tasa vigente, desde cuándo rige y la anterior. <b>Imacec</b>: variación en 12 meses y mensual (desestacionalizada). ' +
@@ -2436,7 +2443,7 @@ async function cambiarRango() {
   const k = hoja && hoja.tipo === 'ind' ? hoja.k : null;
   const cajas = [$('graficoPortada'), $('graficoHoja')].filter(Boolean);
   cajas.forEach((b) => b.classList.add('ocupado'));
-  await ensure(k && k !== prefs.grafico ? [k, prefs.grafico] : [prefs.grafico], prefs.range, false);
+  for (const i of k && k !== prefs.grafico ? [k, prefs.grafico] : [prefs.grafico]) await ensure([i], C.aniosDe(i, prefs), false);
   if (ui.tab === 'indicadores') render();
   if (hoja && hoja.tipo === 'ind' && hoja.k === k) llenarHoja();
   [$('graficoPortada'), $('graficoHoja')].filter(Boolean).forEach((b) => b.classList.remove('ocupado'));
@@ -2466,12 +2473,13 @@ const ACCIONES = {
       guardarLS(CL.ui, ui); pintarCart(); return;
     }
     if (n === 'range') prefs.range = +v;
+    if (n === 'meses') prefs.meses = +v;
     if (n === 'ipc') prefs.ipc = v;
     if (n === 'imacec') prefs.imacec = v;
     if (n === 'crudo') prefs.crudo = v === 'brent' ? 'brent' : 'wti';
     guardarPrefs();
     el.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
-    if (hoja && n !== 'range') repintarHoja();   // cambia también la cifra grande y la nota
+    if (hoja && n !== 'range' && n !== 'meses') repintarHoja();   // cambia también la cifra grande y la nota
     render();
     if (hoja) llenarHoja();
     cambiarRango();
@@ -2532,7 +2540,7 @@ document.addEventListener('change', (ev) => {
   if (t.name === 'hero' || t.name === 'grafico') {
     prefs[t.name] = t.value; guardarPrefs();
     avisar(t.name === 'hero' ? 'Ahora arriba' : 'Gráfico de la portada', C.IND[t.value].name);
-    if (t.name === 'grafico') ensure([t.value], prefs.range, false).then(() => { if (ui.tab === 'indicadores') render(); });
+    if (t.name === 'grafico') ensure([t.value], C.aniosDe(t.value, prefs), false).then(() => { if (ui.tab === 'indicadores') render(); });
   }
 });
 document.addEventListener('keydown', (ev) => {

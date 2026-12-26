@@ -145,12 +145,12 @@ test('Estadísticas del periodo graficado', () => {
   const dolar = diario('2025-11-24', HOY, (k, i) => 900 + (i % 50));
   const S = { dolar: porAno(dolar) };
   const d = C.detail(S, 'dolar', C.prefsIniciales({ range: 1 }), HOY);
-  const st = C.stats(d, 1);
+  const st = C.stats(d);
   assert.equal(st.min.v, '$ 900,00'); assert.equal(st.max.v, '$ 949,00');
   assert.equal(st.cambio.en, 'en 1 año');
   const im = C.detail({ imacec: porAno([['2026-08-01', 2], ['2026-09-01', 4]]) }, 'imacec', C.prefsIniciales({ range: 1 }), HOY);
-  assert.equal(C.stats(im, 1).promedio.v, '3,0 %');
-  assert.equal(C.stats(im, 1).min.en, 'agosto 2026');
+  assert.equal(C.stats(im).promedio.v, '3,0 %');
+  assert.equal(C.stats(im).min.en, 'agosto 2026');
 });
 
 test('Preferencias inválidas vuelven a su valor de siempre', () => {
@@ -177,7 +177,7 @@ test('Dólar y cobre: índice 100 al inicio, solo días con dato de ambos', () =
   assert.equal(d.series[0].fmt(u[3]), C.pesos(u[3]));
   assert.equal(d.series[1].fmt(u[4]), C.usd(u[4]));
   // Cambio de cada uno y correlación de las variaciones diarias
-  const st = C.stats(d, 1);
+  const st = C.stats(d);
   assert.equal(st.par, true);
   assert.deepEqual(st.cambios.map((x) => [x.nombre, x.en]), [['Dólar', 'en 1 año'], ['Cobre', 'en 1 año']]);
   assert.equal(st.cambios[0].v, C.signed((u[3] / a[3] - 1) * 100, 1, C.PCT));
@@ -212,4 +212,21 @@ test('Gráficos: marcas del eje y puntos reducidos', () => {
   assert.ok(r.length <= 501); assert.equal(r[r.length - 1][1], 999);
   assert.match(C.sparkSVG([['2026-01-01', 1], ['2026-02-01', 2]], 'line'), /c-spark-punto/);
   assert.equal(C.sparkSVG([['2026-01-01', 1]], 'line'), '');
+});
+
+test('Dólar, cobre y petróleo: periodos de 1, 3, 6 y 12 meses', () => {
+  assert.equal(C.mesesAntes('2026-03-31', 1), '2026-02-28');
+  assert.equal(C.mesesAntes('2026-01-15', 3), '2025-10-15');
+  const S = { dolar: porAno(diario('2025-11-24', HOY, () => 900)) };
+  for (const [m, texto] of [[1, '1 mes'], [3, '3 meses'], [6, '6 meses'], [12, '1 año']]) {
+    const d = C.detail(S, 'dolar', C.prefsIniciales({ meses: m }), HOY);
+    assert.equal(d.pts[0][0], C.mesesAntes(HOY, m));
+    assert.equal(C.stats(d).cambio.en, 'en ' + texto);
+  }
+  // El Brent es mensual: el último promedio y los anteriores del periodo
+  const obs = [['2026-07-01', 70], ['2026-08-01', 68], ['2026-09-01', 66], ['2026-10-01', 64]];
+  const B = { brent: { all: { d: { serie: 'F019.PPB.PRE.41AB.M', obs } } } };
+  assert.equal(C.detail(B, 'petroleo', C.prefsIniciales({ crudo: 'brent', meses: 1 }), HOY).pts.length, 2);
+  assert.deepEqual(C.opcionesRango('uf').map((o) => o[0]), [1, 5, 10]);
+  assert.equal(C.prefsIniciales({ meses: 2 }).meses, 12);
 });

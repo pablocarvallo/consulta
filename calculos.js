@@ -1,7 +1,7 @@
 // Consulta · cálculos sin pantalla (con pruebas en pruebas/). Indicadores: lectura de las fuentes, series derivadas
 // (IPC, Imacec mensual), resumen de cada indicador y datos de los gráficos. La lógica viene sin cambios de la app
 // Indicadores (pablocarvallo/indicadores); aquí recibe la fecha de hoy («AAAA-MM-DD») para poder probarla.
-export const VERSION = '1.6.1';
+export const VERSION = '1.7.0';
 
 export const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 export const MESL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -15,7 +15,8 @@ export const API_CODE = { cobre: 'libra_cobre' };
 export const BCCH_FILES = { ipcm: 'datos/ipc-mensual.json', ipc12: 'datos/ipc-12m.json', imacecde: 'datos/imacec-desest.json', brent: 'datos/brent.json', wti: 'datos/wti.json' };
 export const BCCH_REPO = 'https://raw.githubusercontent.com/pablocarvallo/indicadores/main/';
 export const BCCH_PAGINA = 'https://pablocarvallo.github.io/indicadores/';
-export const RANGOS = [1, 5, 10];
+export const RANGOS = [1, 5, 10];   // años: UF, IPC, TPM e Imacec
+export const RANGOS_CORTOS = [1, 3, 6, 12];   // meses: dólar, cobre, petróleo y el gráfico de dólar y cobre
 export const IND = {
   uf: { name: 'UF', src: 'mi' },
   dolar: { name: 'Dólar observado', short: 'Dólar', src: 'mi', kind: 'line' },
@@ -31,12 +32,20 @@ export const ORDER = ['uf', 'dolar', 'ipc', 'tpm', 'imacec', 'cobre', 'petroleo'
 // puede ser el gráfico de la portada.
 export const PAR = 'dolarcobre';
 export const GRAFICOS = ORDER.concat([PAR]);
+export const CORTOS = ['dolar', 'cobre', 'petroleo', PAR];
+export const esCorto = (k) => CORTOS.indexOf(k) >= 0;
+// Años de datos que hay que tener leídos para graficar un indicador
+export const aniosDe = (k, prefs) => (esCorto(k) ? 1 : prefs.range);
+export const textoMeses = (m) => (m === 12 ? '1 año' : m === 1 ? '1 mes' : m + ' meses');
+export const textoAnios = (a) => (a === 1 ? '1 año' : a + ' años');
+export const opcionesRango = (k) => (esCorto(k) ? RANGOS_CORTOS.map((m) => [m, textoMeses(m)]) : RANGOS.map((a) => [a, textoAnios(a)]));
 // Fuentes de cada indicador. IPC: el oficial del Banco Central, el de findic.cl por si llega antes y el de la UF como respaldo.
 export const SOURCE = { uf: ['uf'], dolar: ['dolar'], ipc: ['uf', 'ipcm', 'ipc12', 'ipc'], tpm: ['tpm'], imacec: ['imacec', 'imacecde'], cobre: ['cobre'], petroleo: ['brent', 'wti'], dolarcobre: ['dolar', 'cobre'] };
 
 export function prefsIniciales(p) {
-  const x = Object.assign({ range: 5, ipc: '12m', imacec: '12m', crudo: 'wti', hero: 'uf', grafico: 'dolar', tema: 'auto', vidrio: 'claro' }, p || {});
+  const x = Object.assign({ range: 5, meses: 12, ipc: '12m', imacec: '12m', crudo: 'wti', hero: 'uf', grafico: 'dolar', tema: 'auto', vidrio: 'claro' }, p || {});
   if (RANGOS.indexOf(x.range) < 0) x.range = 5;
+  if (RANGOS_CORTOS.indexOf(x.meses) < 0) x.meses = 12;
   if (ORDER.indexOf(x.hero) < 0) x.hero = 'uf';
   if (GRAFICOS.indexOf(x.grafico) < 0) x.grafico = 'dolar';
   if (x.crudo !== 'brent') x.crudo = 'wti';
@@ -182,6 +191,12 @@ export function ipcOfficial(S, hoy) {
   const b = bcchSeries(S, 'ipcm', 2000), m = ipcSeries(S, +hoy.slice(0, 4) - 1, 'm', hoy);
   return !!(b.length && m.length && b[b.length - 1][0] === m[m.length - 1][0]);
 }
+// El mismo día n meses antes; si ese mes es más corto, su último día
+export function mesesAntes(k, n) {
+  const p = k.split('-'), [y, m] = addMonths(+p[0], +p[1] - 1, -n);
+  return y + '-' + pad(m + 1) + '-' + pad(Math.min(+p[2], new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+}
+export function sinceMonths(s, months, hoy) { const k = mesesAntes(hoy, months); return s.filter((p) => p[0] >= k); }
 // Puntos de un rango, recortados a la fecha de inicio
 export function since(s, years, hoy) { const k = anosAntes(hoy, years); return s.filter((p) => p[0] >= k); }
 
@@ -292,11 +307,16 @@ export function summary(S, k, prefs, hoy) {
 
 // Qué se grafica y cómo se escribe, para el indicador y el rango elegidos
 export function detail(S, k, prefs, hoy) {
-  const range = prefs.range, from = +hoy.slice(0, 4) - range;
+  const d = detalle(S, k, prefs, hoy);
+  if (d) d.periodo = esCorto(k) ? textoMeses(prefs.meses) : textoAnios(prefs.range);
+  return d;
+}
+function detalle(S, k, prefs, hoy) {
+  const range = prefs.range, meses = prefs.meses, from = +hoy.slice(0, 4) - (esCorto(k) ? 1 : range);
   const dayFmt = (d) => cap1(DIAS[new Date(utcOf(d)).getUTCDay()]) + ' ' + fmtDay(d, true);
   const monFmt = (d) => cap1(fmtMonth(d, true));
   if (k === 'uf') return { pts: since(series(S, 'uf', from, hoy).filter((p) => p[0] <= hoy), range, hoy), kind: 'line', fmt: (v) => pesos(v), xfmt: dayFmt, ax: (v) => nf(v, 0), diff: 'pct' };
-  if (k === 'dolar') return { pts: since(series(S, 'dolar', from, hoy), range, hoy), kind: 'line', fmt: (v) => pesos(v), xfmt: dayFmt, ax: (v, d) => nf(v, d), diff: 'pct' };
+  if (k === 'dolar') return { pts: sinceMonths(series(S, 'dolar', from, hoy), meses, hoy), kind: 'line', fmt: (v) => pesos(v), xfmt: dayFmt, ax: (v, d) => nf(v, d), diff: 'pct' };
   if (k === 'ipc') {
     const m = prefs.ipc === 'm';
     return { pts: since(ipcSeries(S, from, m ? 'm' : '12m', hoy), range, hoy), kind: m ? 'bar' : 'line', fmt: (v) => pct(v), xfmt: monFmt, ax: (v, d) => nf(v, d) + '%', diff: m ? 'none' : 'pp', monthly: true };
@@ -306,22 +326,22 @@ export function detail(S, k, prefs, hoy) {
     const m = prefs.imacec === 'm';
     return { pts: since(m ? imacecMonthly(S, from) : series(S, 'imacec', from, hoy), range, hoy), kind: 'bar', fmt: (v) => (m ? signed(v, 1, PCT) : pct(v)), xfmt: monFmt, ax: (v, d) => nf(v, d) + '%', diff: 'none', monthly: true };
   }
-  if (k === 'cobre') return { pts: since(series(S, 'cobre', from, hoy), range, hoy), kind: 'line', fmt: (v) => usd(v), xfmt: dayFmt, ax: (v, d) => nf(v, d), diff: 'pct' };
+  if (k === 'cobre') return { pts: sinceMonths(series(S, 'cobre', from, hoy), meses, hoy), kind: 'line', fmt: (v) => usd(v), xfmt: dayFmt, ax: (v, d) => nf(v, d), diff: 'pct' };
   if (k === 'petroleo') {
     const mo = bcchMonthly(S, prefs.crudo);
-    return { pts: since(bcchSeries(S, prefs.crudo, from), range, hoy), kind: 'line', fmt: (v) => usd(v), xfmt: mo ? monFmt : dayFmt, ax: (v, d) => nf(v, d), diff: 'pct', monthly: mo };
+    return { pts: mo ? bcchSeries(S, prefs.crudo, from - 1).slice(-(meses + 1)) : sinceMonths(bcchSeries(S, prefs.crudo, from), meses, hoy), kind: 'line', fmt: (v) => usd(v), xfmt: mo ? monFmt : dayFmt, ax: (v, d) => nf(v, d), diff: 'pct', monthly: mo };
   }
-  if (k === PAR) return { pts: parSeries(S, range, hoy), kind: 'par', series: PAR_SERIES, fmt: (v) => nf(v, 1), xfmt: dayFmt, ax: (v, d) => nf(v, d), diff: 'pct' };
+  if (k === PAR) return { pts: parSeries(S, meses, hoy), kind: 'par', series: PAR_SERIES, fmt: (v) => nf(v, 1), xfmt: dayFmt, ax: (v, d) => nf(v, d), diff: 'pct' };
   return null;
 }
 // Dólar y cobre en un mismo gráfico, sin dos escalas: los dos como índice, 100 el primer día del periodo con dato de ambos.
 // Solo los días con dato de los dos (el cobre no se transa en los feriados de Londres, ni el dólar en los de Chile).
 // Cada punto: [fecha, índice del dólar, índice del cobre, dólar, cobre].
 export const PAR_SERIES = [{ k: 'dolar', nombre: 'Dólar', fmt: (v) => pesos(v) }, { k: 'cobre', nombre: 'Cobre', fmt: (v) => usd(v) }];
-export function parSeries(S, range, hoy) {
-  const from = +hoy.slice(0, 4) - range, cu = {};
-  since(series(S, 'cobre', from, hoy), range, hoy).forEach((p) => { cu[p[0]] = p[1]; });
-  const pares = since(series(S, 'dolar', from, hoy), range, hoy).filter((p) => p[0] in cu && p[1] > 0 && cu[p[0]] > 0);
+export function parSeries(S, meses, hoy) {
+  const from = +hoy.slice(0, 4) - 1, cu = {};
+  sinceMonths(series(S, 'cobre', from, hoy), meses, hoy).forEach((p) => { cu[p[0]] = p[1]; });
+  const pares = sinceMonths(series(S, 'dolar', from, hoy), meses, hoy).filter((p) => p[0] in cu && p[1] > 0 && cu[p[0]] > 0);
   if (pares.length < 2) return [];
   const d0 = pares[0][1], c0 = cu[pares[0][0]];
   return pares.map((p) => [p[0], (p[1] / d0) * 100, (cu[p[0]] / c0) * 100, p[1], cu[p[0]]]);
@@ -338,11 +358,11 @@ export function correlacion(pts, a, b) {
   return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null;
 }
 // Mínimo, máximo y cambio (o promedio) del periodo graficado
-export function stats(d, range) {
+export function stats(d) {
   if (!d || !d.pts.length) return null;
   if (d.kind === 'par') {
     // Cambio de cada uno en el periodo y correlación de sus variaciones diarias
-    const a = d.pts[0], b = d.pts[d.pts.length - 1], r = correlacion(d.pts, 3, 4), en = 'en ' + (range === 1 ? '1 año' : range + ' años');
+    const a = d.pts[0], b = d.pts[d.pts.length - 1], r = correlacion(d.pts, 3, 4), en = 'en ' + d.periodo;
     return { par: true, cambios: d.series.map((s, j) => ({ k: s.k, nombre: s.nombre, v: signed((b[3 + j] / a[3 + j] - 1) * 100, 1, PCT), en })),
       correl: r == null ? null : { v: nf(r, 2), en: 'día a día' } };
   }
@@ -351,7 +371,7 @@ export function stats(d, range) {
   const a = d.pts[0][1], b = d.pts[d.pts.length - 1][1];
   const when = (p) => (d.monthly ? fmtMonth(p[0], true) : fmtDay(p[0], true));
   const out = { min: { v: d.fmt(mn[1]), en: when(mn) }, max: { v: d.fmt(mx[1]), en: when(mx) } };
-  const enRango = 'en ' + (range === 1 ? '1 año' : range + ' años');
+  const enRango = 'en ' + d.periodo;
   if (d.diff === 'pct' && a) out.cambio = { v: signed((b / a - 1) * 100, 1, PCT), en: enRango };
   else if (d.diff === 'pp') out.cambio = { v: signed(b - a, 2, PP), en: enRango };
   else out.promedio = { v: d.fmt(d.pts.reduce((t, p) => t + p[1], 0) / d.pts.length), en: 'del periodo' };
